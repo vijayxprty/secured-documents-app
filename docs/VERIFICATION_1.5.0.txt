@@ -1,0 +1,6 @@
+DocuBuds 1.5.0
+
+Signed release build, release lint and 21 unit tests passed. Five new query tests cover expiry boundaries (past/today/30/31 days), invalid/missing dates, exact case-insensitive tags, match snippets and text matching.
+API 35 DocuBudsQA emulator: dashboard missing-date counts, moving a record into overdue and another into due-today via renewal picker; keyword/space/type/tag search filtering, empty results and filter reset; modified-date and title sorting controls; date persistence after restart and vault authentication.
+Search filters live only for the open search session. Search excludes archived/trashed records and masked structured fields. It searches existing saved OCR text; it does not OCR files automatically. Search previews show up to 100 matching records.
+No network permissions or dependencies added. Vault formats and authentication remain unchanged. Independent security review and physical-device/OEM testing remain outstanding.

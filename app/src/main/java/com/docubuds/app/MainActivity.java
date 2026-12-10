@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
   private VaultStore store;
   private LinearLayout root, body, header, nav;
   private ScrollView scroll;
+  private int expiryFilter = -1;
   private String tab = "Vault", space = "", record = "", query = "";
   private boolean authShowing = false, resumed = false, working = false, settingsDark = false;
   private final ArrayList<Dialog> dialogs = new ArrayList<>();
@@ -3393,45 +3394,125 @@ public final class MainActivity extends Activity {
               () -> requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 51),
               false));
     }
-    heading("Upcoming & overdue");
-    ArrayList<JSONObject> list = new ArrayList<>();
-    JSONArray a = store.root().getJSONArray("records");
-    for (int i = 0; i < a.length(); i++) {
-      JSONObject r = a.getJSONObject(i);
-      if (!r.optBoolean("trash") && !r.optBoolean("archived") && !r.optString("expiry").isEmpty())
-        list.add(r);
+    ArrayList<JSONObject> dated = new ArrayList<>();
+    int[] counts = new int[4];
+    JSONArray records = store.root().getJSONArray("records");
+    LocalDate today = LocalDate.now();
+    for (int i = 0; i < records.length(); i++) {
+      JSONObject r = records.getJSONObject(i);
+      if (r.optBoolean("trash") || r.optBoolean("archived")) continue;
+      counts[VaultQueries.expiryBucket(r.optString("expiry"), today)]++;
+      dated.add(r);
     }
-    list.sort(Comparator.comparing(r -> r.optString("expiry")));
-    if (list.isEmpty())
-      paragraph("No dates yet. Set an expiry date on a document or add a reminder.");
-    for (JSONObject r : list) {
-      String status = "";
-      try {
-        long days =
-            java.time.temporal.ChronoUnit.DAYS.between(
-                LocalDate.now(), LocalDate.parse(r.optString("expiry")));
-        status =
-            days < 0
-                ? "Overdue by " + (-days) + " days"
-                : days == 0 ? "Today" : "In " + days + " days";
-      } catch (Exception ignored) {
+    heading("Your dates at a glance");
+    String[] categories = {
+      "Expired / overdue", "Due within 30 days", "Later dates", "No valid date"
+    };
+    for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+      LinearLayout cards = row();
+      for (int column = 0; column < 2; column++) {
+        final int bucket = rowIndex * 2 + column;
+        LinearLayout summary = col();
+        summary.setPadding(dp(16), dp(16), dp(16), dp(16));
+        summary.setBackground(border(expiryFilter == bucket ? lavender : card, 18));
+        add(
+            summary,
+            text(
+                Integer.toString(counts[bucket]),
+                28,
+                bucket == 0 ? Color.parseColor("#B44B55") : accent,
+                true));
+        add(summary, text(categories[bucket], 14, ink, true));
+        summary.setMinimumHeight(dp(100));
+        summary.setContentDescription(categories[bucket] + ": " + counts[bucket]);
+        summary.setOnClickListener(
+            v -> {
+              expiryFilter = bucket;
+              render();
+            });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
+        if (column == 0) cp.setMarginEnd(dp(12));
+        cards.addView(summary, cp);
       }
+      add(body, cards);
+      gap(body, 12);
+    }
+    if (expiryFilter != -1)
       add(
           body,
-          item(
-              r.optString("title"),
-              r.optString("expiry") + " · " + status,
-              "bell",
-              accent,
+          button(
+              "Show all date groups",
               () -> {
-                record = r.optString("id");
+                expiryFilter = -1;
                 render();
-              }));
+              },
+              false));
+    dated.sort(Comparator.comparing(r -> r.optString("expiry")));
+    for (int bucket = 0; bucket < 4; bucket++) {
+      if (expiryFilter != -1 && expiryFilter != bucket) continue;
+      if (expiryFilter == -1 && bucket == 3) continue;
+      heading(categories[bucket]);
+      int shown = 0;
+      for (JSONObject r : dated) {
+        if (VaultQueries.expiryBucket(r.optString("expiry"), today) != bucket) continue;
+        long days = 0;
+        try {
+          days =
+              java.time.temporal.ChronoUnit.DAYS.between(
+                  today, LocalDate.parse(r.optString("expiry")));
+        } catch (Exception ignored) {
+        }
+        String status =
+            bucket == 3
+                ? "Add or correct a date"
+                : days < 0
+                    ? (-days) + " days overdue"
+                    : days == 0 ? "Due today" : "In " + days + " days";
+        View dateRow =
+            item(
+                r.optString("title"),
+                (bucket == 3 ? "" : r.optString("expiry") + " · ") + status,
+                "bell",
+                bucket == 0 ? Color.parseColor("#B44B55") : accent,
+                () -> {
+                  record = r.optString("id");
+                  render();
+                });
+        dateRow.setOnLongClickListener(
+            v -> {
+              updateExpiry(r);
+              return true;
+            });
+        add(body, dateRow);
+        shown++;
+      }
+      if (shown == 0) paragraph("Nothing in this group.");
     }
+    paragraph(
+        "Tap a record to review it. Touch and hold to update its date after renewal. Date changes"
+            + " reschedule its local reminders.");
     paragraph(
         "Notification content never includes your document names or private details. Android"
             + " battery and notification settings can delay alerts.");
     support(false);
+  }
+
+  private void updateExpiry(JSONObject r) {
+    pickDate(
+        r.optString("expiry"),
+        value -> {
+          try {
+            if (!store.unlocked()) return;
+            rememberVersion(r);
+            r.put("expiry", value).put("updated", System.currentTimeMillis());
+            store.save();
+            schedule();
+            render();
+            toast("Date updated and reminders rescheduled.");
+          } catch (Exception e) {
+            error(e);
+          }
+        });
   }
 
   private void enableCheckIns() {
@@ -3650,12 +3731,12 @@ public final class MainActivity extends Activity {
         body,
         item(
             "About DocuBuds",
-            "Version 1.4.0 · Free and ad-free",
+            "Version 1.5.0 · Free and ad-free",
             "id",
             accent,
             () ->
                 info(
-                    "DocuBuds 1.4.0",
+                    "DocuBuds 1.5.0",
                     "Your personal document vault. Completely free. No ads, no accounts, no"
                         + " subscriptions, no cloud backups.\n\n"
                         + "Made with love ♥ by Vijay Mamta Sahani (@momentswithvms)\n\n"
@@ -4202,59 +4283,107 @@ public final class MainActivity extends Activity {
     return tile;
   }
 
+  private Spinner searchChoice(String description, List<String> options) {
+    Spinner spinner = new Spinner(this);
+    spinner.setAdapter(
+        new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options));
+    spinner.setMinimumHeight(dp(52));
+    spinner.setContentDescription(description);
+    return spinner;
+  }
+
   private void openSearch() {
-    LinearLayout panel = col();
-    EditText field = input("Search titles, tags and notes", "", false);
-    add(panel, field);
-    gap(panel, 10);
-    LinearLayout results = col();
-    ScrollView list = new ScrollView(this);
-    list.addView(results);
-    panel.addView(list, new LinearLayout.LayoutParams(-1, dp(330)));
-    Dialog dialog = sheet("Find it in your vault", "Search stays on this phone.", panel);
-    TextView prompt = text("Start typing to find a document, note or space.", 15, muted, false);
-    add(results, prompt);
-    field.addTextChangedListener(
-        new TextWatcher() {
-          public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
-
-          public void afterTextChanged(Editable e) {}
-
-          public void onTextChanged(CharSequence text, int a, int b, int c) {
-            results.removeAllViews();
+    try {
+      Dialog dialog = new Dialog(this);
+      dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+      LinearLayout panel = col();
+      panel.setPadding(dp(22), dp(24), dp(22), dp(18));
+      panel.setBackgroundColor(bg);
+      LinearLayout top = row();
+      top.addView(
+          text("Find it in your vault", 24, ink, true), new LinearLayout.LayoutParams(0, -2, 1));
+      TextView close = text("×", 28, ink, false);
+      close.setGravity(Gravity.CENTER);
+      close.setContentDescription("Close search");
+      top.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+      close.setOnClickListener(v -> dialog.dismiss());
+      add(panel, top);
+      EditText field = input("Search titles, tags, notes or document text", "", false);
+      field.setSingleLine(true);
+      add(panel, field);
+      TextView filterToggle = button("Filters and sorting", () -> {}, false);
+      add(panel, filterToggle);
+      LinearLayout controls = col();
+      ArrayList<String> spaceIds = new ArrayList<>(), spaceNames = new ArrayList<>();
+      spaceIds.add("");
+      spaceNames.add("All spaces");
+      JSONArray spaces = store.root().getJSONArray("spaces");
+      for (int i = 0; i < spaces.length(); i++) {
+        JSONObject sp = spaces.getJSONObject(i);
+        if (!sp.optBoolean("trash")) {
+          spaceIds.add(sp.optString("id"));
+          spaceNames.add(importSpaceLabel(sp));
+        }
+      }
+      Spinner spaceChoice = searchChoice("Filter by space", spaceNames);
+      add(controls, spaceChoice);
+      ArrayList<String> types = new ArrayList<>();
+      types.add("All document types");
+      types.addAll(Arrays.asList(TYPES));
+      Spinner typeChoice = searchChoice("Filter by document type", types);
+      add(controls, typeChoice);
+      EditText tag = input("Exact tag (optional)", "", false);
+      tag.setSingleLine(true);
+      add(controls, tag);
+      Spinner dateChoice =
+          searchChoice(
+              "Filter by modified date",
+              Arrays.asList(
+                  "Modified: any time",
+                  "Modified: last 7 days",
+                  "Modified: last 30 days",
+                  "Modified: last year"));
+      add(controls, dateChoice);
+      Spinner order =
+          searchChoice(
+              "Sort search results", Arrays.asList("Newest first", "Oldest first", "Title A–Z"));
+      add(controls, order);
+      ScrollView filterScroll = new ScrollView(this);
+      filterScroll.addView(controls);
+      filterScroll.setVisibility(View.GONE);
+      panel.addView(filterScroll, new LinearLayout.LayoutParams(-1, dp(245)));
+      TextView count = text("Search stays on this phone.", 13, muted, false);
+      add(panel, count);
+      LinearLayout results = col();
+      ScrollView resultScroll = new ScrollView(this);
+      resultScroll.addView(results);
+      panel.addView(resultScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+      Runnable refresh =
+          () -> {
             if (!store.unlocked()) return;
-            String q = text.toString().trim().toLowerCase(Locale.ROOT);
-            if (q.isEmpty()) {
-              add(results, prompt);
-              return;
-            }
+            results.removeAllViews();
             try {
-              int matches = 0;
-              JSONArray spaces = store.root().getJSONArray("spaces");
-              for (int i = 0; i < spaces.length(); i++) {
-                JSONObject sp = spaces.getJSONObject(i);
-                if (!sp.optString("title").toLowerCase(Locale.ROOT).contains(q)) continue;
-                add(
-                    results,
-                    item(
-                        sp.optString("title"),
-                        "Space",
-                        iconFor(sp.optString("title")),
-                        accent,
-                        () -> {
-                          dialog.dismiss();
-                          tab = "Vault";
-                          record = "";
-                          space = sp.optString("id");
-                          query = "";
-                          render();
-                        }));
-                matches++;
-              }
+              String q = field.getText().toString().trim(),
+                  wantedTag = tag.getText().toString().trim();
+              String selectedSpace = spaceIds.get(spaceChoice.getSelectedItemPosition());
+              String selectedType =
+                  typeChoice.getSelectedItemPosition() == 0
+                      ? ""
+                      : types.get(typeChoice.getSelectedItemPosition());
+              int[] ranges = {0, 7, 30, 365};
+              int days = ranges[dateChoice.getSelectedItemPosition()];
+              long cutoff = days == 0 ? 0 : System.currentTimeMillis() - days * 86400000L;
+              ArrayList<JSONObject> found = new ArrayList<>();
+              HashMap<String, String> excerpts = new HashMap<>();
               JSONArray records = store.root().getJSONArray("records");
               for (int i = 0; i < records.length(); i++) {
                 JSONObject r = records.getJSONObject(i);
                 if (r.optBoolean("trash") || r.optBoolean("archived")) continue;
+                if (!selectedSpace.isEmpty() && !under(r.optString("parent"), selectedSpace))
+                  continue;
+                if (!selectedType.isEmpty() && !selectedType.equals(r.optString("type"))) continue;
+                if (!VaultQueries.tagged(r.optString("tags"), wantedTag)
+                    || r.optLong("updated") < cutoff) continue;
                 String hay =
                     r.optString("title")
                         + " "
@@ -4263,47 +4392,140 @@ public final class MainActivity extends Activity {
                         + r.optString("notes")
                         + " "
                         + r.optString("ocr");
+                JSONArray files = r.optJSONArray("files");
+                if (files != null)
+                  for (int j = 0; j < files.length(); j++)
+                    hay += " " + files.getJSONObject(j).optString("name");
                 JSONObject fields = r.optJSONObject("fields");
                 if (fields != null)
                   for (Iterator<String> keys = fields.keys(); keys.hasNext(); ) {
                     String key = keys.next();
                     if (!sensitive(key)) hay += " " + fields.optString(key);
                   }
-                if (!hay.toLowerCase(Locale.ROOT).contains(q)) continue;
+                if (!VaultQueries.contains(hay, q)) continue;
+                found.add(r);
+                excerpts.put(r.optString("id"), VaultQueries.snippet(hay, q));
+              }
+              if (order.getSelectedItemPosition() == 2)
+                found.sort(Comparator.comparing(r -> VaultQueries.normal(r.optString("title"))));
+              else
+                found.sort(
+                    (a, b) ->
+                        order.getSelectedItemPosition() == 0
+                            ? Long.compare(b.optLong("updated"), a.optLong("updated"))
+                            : Long.compare(a.optLong("updated"), b.optLong("updated")));
+              count.setText(
+                  found.size()
+                      + " record(s) · "
+                      + (found.size() > 100 ? "showing first 100 · " : "")
+                      + "on this phone");
+              boolean noFilters =
+                  selectedSpace.isEmpty()
+                      && selectedType.isEmpty()
+                      && wantedTag.isEmpty()
+                      && days == 0;
+              if (!q.isEmpty() && noFilters)
+                for (int i = 0; i < spaces.length(); i++) {
+                  JSONObject sp = spaces.getJSONObject(i);
+                  if (sp.optBoolean("trash") || !VaultQueries.contains(sp.optString("title"), q))
+                    continue;
+                  add(
+                      results,
+                      item(
+                          sp.optString("title"),
+                          "Space",
+                          "folder",
+                          accent,
+                          () -> {
+                            dialog.dismiss();
+                            tab = "Vault";
+                            record = "";
+                            space = sp.optString("id");
+                            render();
+                          }));
+                }
+              for (int i = 0; i < Math.min(100, found.size()); i++) {
+                JSONObject r = found.get(i);
                 add(
                     results,
                     item(
                         r.optString("title"),
-                        r.optString("type"),
+                        r.optString("type") + " · " + excerpts.get(r.optString("id")),
                         "doc",
                         accent,
                         () -> {
                           dialog.dismiss();
                           record = r.optString("id");
                           tab = r.optString("type").equals("Secure note") ? "Notes" : "Vault";
-                          query = "";
                           render();
                         }));
-                matches++;
               }
-              if (matches == 0)
-                add(results, text("No matches yet. Try another word.", 15, muted, false));
+              if (results.getChildCount() == 0)
+                add(
+                    results,
+                    text("No matches. Try another word or clear a filter.", 15, muted, false));
+              resultScroll.scrollTo(0, 0);
             } catch (Exception e) {
               error(e);
             }
-          }
-        });
-    field.requestFocus();
-    dialog
-        .getWindow()
-        .setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-    clock.postDelayed(
-        () ->
+          };
+      TextWatcher watcher =
+          new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
+
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+              refresh.run();
+            }
+
+            public void afterTextChanged(Editable e) {}
+          };
+      field.addTextChangedListener(watcher);
+      tag.addTextChangedListener(watcher);
+      android.widget.AdapterView.OnItemSelectedListener listener =
+          new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int i, long id) {
+              refresh.run();
+            }
+
+            public void onNothingSelected(android.widget.AdapterView<?> p) {}
+          };
+      for (Spinner spinner : new Spinner[] {spaceChoice, typeChoice, dateChoice, order})
+        spinner.setOnItemSelectedListener(listener);
+      filterToggle.setOnClickListener(
+          v -> {
+            boolean show = filterScroll.getVisibility() != View.VISIBLE;
+            filterScroll.setVisibility(show ? View.VISIBLE : View.GONE);
+            filterToggle.setText(show ? "Hide filters" : "Filters and sorting");
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT),
-        180);
+                .hideSoftInputFromWindow(field.getWindowToken(), 0);
+          });
+      TextView reset =
+          button(
+              "Clear search and filters",
+              () -> {
+                field.setText("");
+                tag.setText("");
+                spaceChoice.setSelection(0);
+                typeChoice.setSelection(0);
+                dateChoice.setSelection(0);
+                order.setSelection(0);
+                refresh.run();
+              },
+              false);
+      add(controls, reset);
+      dialog.setContentView(panel);
+      Window window = dialog.getWindow();
+      window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bg));
+      window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+      dialogs.add(dialog);
+      watchDialog(dialog);
+      dialog.show();
+      window.setLayout(-1, -1);
+      refresh.run();
+      field.requestFocus();
+    } catch (Exception e) {
+      error(e);
+    }
   }
 
   private boolean isNotesSpace(String id) {
