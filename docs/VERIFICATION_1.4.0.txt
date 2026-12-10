@@ -1,0 +1,7 @@
+DocuBuds 1.4.0
+
+Signed release build, release lint and 16 unit tests passed. Three new fingerprint tests cover the standard SHA-256 vector, exact byte equality/change detection and original-byte preservation during hashing.
+API 35 emulator with a separate local dummy content provider: shared an attachment into the locked vault, authenticated, selected Work, renamed it and saved; shared identical content with another name and confirmed the duplicate warning. Exercised Skip duplicates and Keep copies, including multiple shared URIs.
+Duplicate metadata remains encrypted inside the vault. Imports read sequentially, retain original file bytes, support up to 30 files of 32MB each, and recheck hashes when saving. Temporary read buffers are cleared after hashing/saving; managed-runtime perfect memory erasure is not guaranteed.
+Text-only shares are not imported; attach a file or create a secure note. Temporary sender grants can expire; if a source is unavailable, share it again. No real user data or test-sender code is included in the release or repository.
+No internet permission added. Independent security review and physical-device/OEM/app-sharing matrix remain outstanding.

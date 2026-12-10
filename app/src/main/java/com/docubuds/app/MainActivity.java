@@ -107,6 +107,7 @@ public final class MainActivity extends Activity {
     if ("reminders".equals(getIntent().getAction())) tab = "Reminders";
     colours();
     lockPage();
+    receiveSharedFiles(getIntent());
   }
 
   @Override
@@ -2223,7 +2224,7 @@ public final class MainActivity extends Activity {
       } else if (data != null && data.getData() != null) uris.add(data.getData());
       String dest = attachTarget;
       String parent = space;
-      defer(() -> importUris(uris, dest, parent));
+      defer(() -> reviewImport(uris, dest, parent));
     }
 
     if (request == EXPORT && data != null && data.getData() != null) {
@@ -2284,31 +2285,274 @@ public final class MainActivity extends Activity {
         });
   }
 
-  private void importUris(ArrayList<Uri> uris, String target, String parent) {
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    receiveSharedFiles(intent);
+  }
+
+  private void receiveSharedFiles(Intent intent) {
+    if (intent == null
+        || !(Intent.ACTION_SEND.equals(intent.getAction())
+            || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction()))) return;
+    if (working || afterUnlock != null) {
+      toast("Finish the current import, then share again.");
+      return;
+    }
+    try {
+      ArrayList<Uri> uris = new ArrayList<>();
+      if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+        ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+        if (streams != null) uris.addAll(streams);
+      } else {
+        Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (stream != null) uris.add(stream);
+      }
+      if (uris.isEmpty() && intent.getClipData() != null)
+        for (int i = 0; i < intent.getClipData().getItemCount(); i++) {
+          Uri uri = intent.getClipData().getItemAt(i).getUri();
+          if (uri != null) uris.add(uri);
+        }
+      if (uris.isEmpty()) {
+        toast(
+            "Share a document, image or file attachment to DocuBuds. For text, use a secure note.");
+        return;
+      }
+      if (uris.size() > 30) {
+        toast("Share up to 30 files at a time.");
+        return;
+      }
+      for (Uri uri : uris)
+        if (uri == null || !"content".equals(uri.getScheme()))
+          throw new IOException("Only Android content attachments are supported.");
+      setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+      Runnable review = () -> reviewImport(uris, "", "");
+      if (store.unlocked()) defer(review);
+      else {
+        afterUnlock = review;
+        toast("Unlock DocuBuds to choose where to save these files.");
+      }
+    } catch (Exception e) {
+      error(e);
+    }
+  }
+
+  private String importName(Uri uri) {
+    String name = "Document";
+    try (android.database.Cursor c =
+        getContentResolver()
+            .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+      if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
+    } catch (Exception ignored) {
+    }
+    return name.replaceAll("[\\/\\\\\\p{Cntrl}]", "_");
+  }
+
+  private String duplicateTitle(byte[] bytes) throws Exception {
+    String hash = FileFingerprint.sha256(bytes);
+    JSONArray records = store.root().getJSONArray("records");
+    for (int i = 0; i < records.length(); i++) {
+      JSONObject r = records.getJSONObject(i);
+      JSONArray files = r.optJSONArray("files");
+      if (files == null) continue;
+      for (int j = 0; j < files.length(); j++) {
+        JSONObject f = files.getJSONObject(j);
+        if (hash.equals(f.optString("sha256")))
+          return r.optString("title", "Document") + (r.optBoolean("trash") ? " (in Trash)" : "");
+      }
+    }
+    return "";
+  }
+
+  private String importSpaceLabel(JSONObject sp) throws Exception {
+    String label = sp.optString("title");
+    String parent = sp.optString("parent");
+    for (int i = 0; i < 20 && !parent.isEmpty(); i++) {
+      JSONObject p = store.find("spaces", parent);
+      if (p == null) break;
+      label = p.optString("title") + " / " + label;
+      parent = p.optString("parent");
+    }
+    return label;
+  }
+
+  private void reviewImport(ArrayList<Uri> uris, String target, String parent) {
+    if (uris.isEmpty()) return;
+    if (uris.size() > 30) {
+      toast("Select up to 30 files per import.");
+      return;
+    }
+    try {
+      LinearLayout panel = form();
+      TextView explanation =
+          text(
+              "Choose a home and name each file. Original bytes are preserved; duplicates are"
+                  + " checked before saving.",
+              14,
+              muted,
+              false);
+      add(panel, explanation);
+      gap(panel, 14);
+      ArrayList<String> ids = new ArrayList<>(), labels = new ArrayList<>();
+      ids.add("");
+      labels.add("My vault");
+      JSONArray spaces = store.root().getJSONArray("spaces");
+      for (int i = 0; i < spaces.length(); i++) {
+        JSONObject sp = spaces.getJSONObject(i);
+        if (!sp.optBoolean("trash") && !"notes".equals(sp.optString("kind"))) {
+          ids.add(sp.optString("id"));
+          labels.add(importSpaceLabel(sp));
+        }
+      }
+      Spinner destination = new Spinner(this);
+      destination.setAdapter(
+          new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+      destination.setMinimumHeight(dp(56));
+      destination.setContentDescription("Save to space");
+      destination.setSelection(Math.max(0, ids.indexOf(parent)));
+      if (target.isEmpty()) {
+        add(panel, text("Save to space", 14, ink, true));
+        add(panel, destination);
+      } else {
+        JSONObject record = store.find("records", target);
+        add(
+            panel,
+            text(
+                "Attach to " + (record == null ? "document" : record.optString("title")),
+                16,
+                ink,
+                true));
+      }
+      gap(panel, 12);
+      ArrayList<EditText> names = new ArrayList<>();
+      LinearLayout fileList = col();
+      for (Uri uri : uris) {
+        EditText name = input("File name", importName(uri), false);
+        name.setSingleLine(true);
+        names.add(name);
+        add(fileList, name);
+        gap(fileList, 8);
+      }
+      ScrollView files = new ScrollView(this);
+      files.addView(fileList);
+      panel.addView(files, new LinearLayout.LayoutParams(-1, dp(Math.min(260, uris.size() * 72))));
+      final Dialog[] dialog = {null};
+      add(
+          panel,
+          button(
+              "Check and save",
+              () -> {
+                ArrayList<String> chosenNames = new ArrayList<>();
+                for (EditText field : names) {
+                  String name = field.getText().toString().trim();
+                  if (name.isEmpty()
+                      || name.length() > 180
+                      || name.contains("/")
+                      || name.contains("\\")) {
+                    toast("Use a file name of 1–180 characters without slashes.");
+                    return;
+                  }
+                  chosenNames.add(name);
+                }
+                String chosenParent =
+                    target.isEmpty() ? ids.get(destination.getSelectedItemPosition()) : parent;
+                dialog[0].dismiss();
+                checkImportDuplicates(uris, target, chosenParent, chosenNames);
+              },
+              true));
+      dialog[0] =
+          sheet(
+              "Save to DocuBuds",
+              uris.size()
+                  + (uris.size() == 1
+                      ? " file · encrypted on this phone"
+                      : " files · encrypted on this phone"),
+              panel);
+    } catch (Exception e) {
+      error(e);
+    }
+  }
+
+  private void checkImportDuplicates(
+      ArrayList<Uri> uris, String target, String parent, ArrayList<String> names) {
+    ArrayList<String> matches = new ArrayList<>();
+    background(
+        "Checking for identical files…",
+        () -> {
+          HashSet<String> batch = new HashSet<>();
+          for (int i = 0; i < uris.size(); i++) {
+            if (!store.unlocked()) return;
+            byte[] bytes;
+            try (InputStream in = getContentResolver().openInputStream(uris.get(i))) {
+              if (in == null)
+                throw new IOException("File is unavailable. Share or select it again.");
+              bytes = VaultStore.read(in, VaultStore.MAX_FILE);
+            }
+            try {
+              String hash = FileFingerprint.sha256(bytes), existing = duplicateTitle(bytes);
+              if (!existing.isEmpty()) matches.add(names.get(i) + " — already in " + existing);
+              else if (!batch.add(hash))
+                matches.add(names.get(i) + " — repeated in this selection");
+            } finally {
+              Arrays.fill(bytes, (byte) 0);
+            }
+          }
+        },
+        () -> {
+          if (matches.isEmpty()) {
+            importUris(uris, target, parent, names, false);
+            return;
+          }
+          AlertDialog d =
+              new AlertDialog.Builder(this)
+                  .setTitle("Identical files found")
+                  .setMessage(
+                      String.join("\n", matches)
+                          + "\n\n"
+                          + "Identical content counts even with a different name, including files"
+                          + " in Trash. Skip duplicates to save space, or keep an extra copy.")
+                  .setPositiveButton(
+                      "Skip duplicates", (x, y) -> importUris(uris, target, parent, names, false))
+                  .setNeutralButton(
+                      "Keep copies", (x, y) -> importUris(uris, target, parent, names, true))
+                  .setNegativeButton("Cancel", null)
+                  .create();
+          dialogs.add(d);
+          watchDialog(d);
+          d.show();
+        });
+  }
+
+  private void importUris(
+      ArrayList<Uri> uris,
+      String target,
+      String parent,
+      ArrayList<String> names,
+      boolean keepCopies) {
     if (uris.size() > 30) {
       toast("Select up to 30 files per import.");
       return;
     }
     ArrayList<String> fail = new ArrayList<>();
-    int[] added = {0};
+    int[] added = {0}, skipped = {0};
     background(
         "Encrypting local files…",
         () -> {
-          for (Uri uri : uris) {
+          for (int fileIndex = 0; fileIndex < uris.size(); fileIndex++) {
+            Uri uri = uris.get(fileIndex);
             try {
               if (!store.unlocked()) break;
-              String name = "Document";
-              try (android.database.Cursor c =
-                  getContentResolver()
-                      .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (c != null && c.moveToFirst()) name = c.getString(0);
-              }
+              String name = names.get(fileIndex);
               byte[] bytes;
               try (InputStream in = getContentResolver().openInputStream(uri)) {
                 if (in == null) throw new IOException("Cannot read file");
                 bytes = VaultStore.read(in, VaultStore.MAX_FILE);
               }
               try {
+                if (!keepCopies && !duplicateTitle(bytes).isEmpty()) {
+                  skipped[0]++;
+                  continue;
+                }
                 JSONObject attachment =
                     store.attach(name, getContentResolver().getType(uri), bytes);
                 JSONObject r =
@@ -2332,7 +2576,7 @@ public final class MainActivity extends Activity {
         },
         () -> {
           render();
-          toast(added[0] + " file(s) encrypted and saved");
+          toast(added[0] + " file(s) saved · " + skipped[0] + " duplicate(s) skipped");
           if (!fail.isEmpty()) info("Some files were not imported", String.join("\n", fail));
         });
   }
@@ -3226,7 +3470,10 @@ public final class MainActivity extends Activity {
     layout("DocuBuds", false, true);
     add(body, text("Settings", 28, ink, true));
     heading("Gentle check-ins");
-    paragraph("A friendly nudge after time away. Opening DocuBuds starts the wait again. Offline, generic messages during daytime; Android may delay delivery. Date reminders stay separate.");
+    paragraph(
+        "A friendly nudge after time away. Opening DocuBuds starts the wait again. Offline, generic"
+            + " messages during daytime; Android may delay delivery. Date reminders stay"
+            + " separate.");
     int checkInDays = CheckInReceiver.days(this);
     add(
         body,
@@ -3403,12 +3650,12 @@ public final class MainActivity extends Activity {
         body,
         item(
             "About DocuBuds",
-            "Version 1.3.0 · Free and ad-free",
+            "Version 1.4.0 · Free and ad-free",
             "id",
             accent,
             () ->
                 info(
-                    "DocuBuds 1.3.0",
+                    "DocuBuds 1.4.0",
                     "Your personal document vault. Completely free. No ads, no accounts, no"
                         + " subscriptions, no cloud backups.\n\n"
                         + "Made with love ♥ by Vijay Mamta Sahani (@momentswithvms)\n\n"

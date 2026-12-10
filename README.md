@@ -4,7 +4,7 @@ Personal Android document and notes vault. Stores encrypted data on each user's 
 
 ## Current release
 
-**1.3.0** · Android 11+ · Native Java Android app.
+**1.4.0** · Android 11+ · Native Java Android app.
 
 The interface uses a restrained purple palette, grouped quick actions, sticky search and a detached white navigation pill. The lock screen is centred with a smaller folder illustration. Purple, blue, teal and muted amber appear in icon badges while the main interface stays restrained.
 
@@ -12,7 +12,9 @@ The interface uses a restrained purple palette, grouped quick actions, sticky se
 
 - Named and nested spaces for IDs, banking, properties, vehicles and companies.
 - Encrypted documents, structured records, passwords, notes, OCR text and edit history.
-- Local imports, in-memory camera capture, original-byte export and Android sharing.
+- Local imports and Android Share to DocuBuds: authenticate, choose a space, rename and save single or multiple files.
+- Exact duplicate detection by SHA-256, including renamed files, repeated selections and Trash; skip duplicates or explicitly keep copies.
+- In-memory camera capture, original-byte export and Android sharing.
 - Bundled offline English/Hindi OCR, image editing and image-to-PDF tools.
 - Native titled notes with rich text, checklists and encrypted autosave.
 - Phone authentication or optional separate app PIN/pattern; one-minute inactivity lock.
@@ -22,7 +24,7 @@ The interface uses a restrained purple palette, grouped quick actions, sticky se
 
 ## Security and loss of access
 
-**Not independently security-audited.** Implementation details and verification limits are in [the security design](docs/SECURITY_DESIGN.txt) and [release checks](docs/VERIFICATION_1.3.0.txt).
+**Not independently security-audited.** Implementation details and verification limits are in [the security design](docs/SECURITY_DESIGN.txt) and [release checks](docs/VERIFICATION_1.4.0.txt).
 
 Each installation creates its own keys. Sharing an APK does not share a user's vault. Phone unlock remains an authorised alternative even when an app PIN/pattern is enabled. Screenshots and exported/shared copies leave encrypted-storage protection.
 

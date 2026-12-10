@@ -59,3 +59,7 @@ Keep the original signing key privately: it is required to distribute compatible
 
 GENTLE CHECK-INS (1.3.0)
 Settings > Document check-ins: Weekly, Every two weeks (default), Monthly, or Off / pause. Enable check-in notifications if Android permission is off. Opening the app resets the wait. Notifications use generic text, no document names or contents. Open DocuBuds still requires normal vault authentication; Next week snoozes; Pause check-ins disables only these nudges, not document date reminders. Delivery is inexact and daytime only, subject to Android battery restrictions and notification settings. No connection or server is used.
+
+SHARE TO DOCUBUDS AND DUPLICATES (1.4.0)
+From a source app, share file attachments to DocuBuds. Unlock normally, choose a space, edit file names, then Check and save. Local file-picker imports use the same review flow. Up to 30 files per batch, 32MB per file. Attachments added to an existing record keep that record as their destination. Text-only shares need a secure note instead.
+Identical bytes are detected by SHA-256 regardless of filename, including files in Trash and repeated files within a batch. Choose Skip duplicates, Keep copies, or Cancel. The save pass rechecks each file. Scanned or edited images can look alike but have different bytes and will not count as exact duplicates. Original imported bytes are not recompressed. If the sending app revokes access before import, share again.
