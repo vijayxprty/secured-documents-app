@@ -1,0 +1,7 @@
+DocuBuds 1.3.0
+
+Signed release build, release lint and 13 unit tests passed. Three new timing tests cover calendar-day scheduling, daylight-saving transitions and overdue rearming.
+API 35 emulator: checked frequency choices, enabled notifications, accelerated a due check-in using generic scheduler metadata, verified all three notification actions, exercised snooze and pause receiver paths. Pausing cancels the alarm. Opening the app resets the interval; authentication remains required.
+Check-ins use an inexact AlarmManager alarm, daytime delivery (09:00-20:00 local), a low-importance channel and a single replaceable notification. Android/OEM delivery can be delayed; force-stopping blocks delivery until the app is opened again.
+Only timing, frequency, started flag and message index are stored in scheduler preferences. No document content is read by the check-in receiver. No internet permission added.
+Independent security audit, physical-device/OEM and actual multiweek background-delivery testing remain outstanding.

@@ -113,6 +113,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumed = true;
+    CheckInReceiver.opened(this);
     if (sessionShown && !store.unlocked()) lock(false);
     if (store != null && store.unlocked()) {
       if (SystemClock.elapsedRealtime() - app.lastInteraction >= 60000) lock(false);
@@ -690,6 +691,7 @@ public final class MainActivity extends Activity {
 
   private void onUnlocked() throws Exception {
     app.touch();
+    CheckInReceiver.opened(this);
     store.root().put("screenshots", true);
     JSONArray spaces = store.root().getJSONArray("spaces");
     for (int i = 0; i < spaces.length(); i++) {
@@ -3188,9 +3190,57 @@ public final class MainActivity extends Activity {
     support(false);
   }
 
+  private void enableCheckIns() {
+    if (Build.VERSION.SDK_INT >= 33
+        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED)
+      requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 51);
+    else
+      startActivity(
+          new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+              .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+  }
+
+  private void checkInSettings() {
+    int days = CheckInReceiver.days(this);
+    int selected = days == 7 ? 0 : days == 14 ? 1 : days == 30 ? 2 : 3;
+    AlertDialog dialog =
+        new AlertDialog.Builder(this)
+            .setTitle("Gentle document check-ins")
+            .setSingleChoiceItems(
+                new String[] {"Weekly", "Every two weeks (default)", "Monthly", "Off / pause"},
+                selected,
+                (d, which) -> {
+                  CheckInReceiver.frequency(this, new int[] {7, 14, 30, 0}[which]);
+                  d.dismiss();
+                  render();
+                })
+            .setNegativeButton("Close", null)
+            .create();
+    dialogs.add(dialog);
+    watchDialog(dialog);
+    dialog.show();
+  }
+
   private void settings() throws Exception {
     layout("DocuBuds", false, true);
     add(body, text("Settings", 28, ink, true));
+    heading("Gentle check-ins");
+    paragraph("A friendly nudge after time away. Opening DocuBuds starts the wait again. Offline, generic messages during daytime; Android may delay delivery. Date reminders stay separate.");
+    int checkInDays = CheckInReceiver.days(this);
+    add(
+        body,
+        item(
+            "Document check-ins",
+            checkInDays == 0
+                ? "Paused"
+                : (checkInDays == 7 ? "Weekly" : checkInDays == 14 ? "Every two weeks" : "Monthly")
+                    + " · only when you haven't opened the app",
+            "bell",
+            accent,
+            this::checkInSettings));
+    if (!CheckInReceiver.permitted(this) && checkInDays != 0)
+      add(body, button("Enable check-in notifications", this::enableCheckIns, false));
     heading("Your vault");
     add(
         body,
@@ -3353,12 +3403,12 @@ public final class MainActivity extends Activity {
         body,
         item(
             "About DocuBuds",
-            "Version 1.2.3 · Free and ad-free",
+            "Version 1.3.0 · Free and ad-free",
             "id",
             accent,
             () ->
                 info(
-                    "DocuBuds 1.2.3",
+                    "DocuBuds 1.3.0",
                     "Your personal document vault. Completely free. No ads, no accounts, no"
                         + " subscriptions, no cloud backups.\n\n"
                         + "Made with love ♥ by Vijay Mamta Sahani (@momentswithvms)\n\n"
