@@ -1,6 +1,6 @@
 # Revision 3 Android UI review build
 
-Revision 3 began with `1.5.1-review3` (version code 11). The published review update is `1.5.1-review3.1` (version code 12), including the Add spacing and transparent dock correction. See [current verification](VERIFICATION_1.5.1-review3.1.md).
+Revision 3 began with `1.5.1-review3` (version code 11). The review update was `1.5.1-review3.1` (version code 12), including the Add spacing and transparent dock correction. It is superseded by **2.0.0** (version code 14), with the same functionality. See [current verification](VERIFICATION_2.0.0.md).
 
 ## UI changes
 
@@ -41,4 +41,4 @@ Testing used fictional emulator data. Physical phones/OEMs, real fingerprint/fac
 
 Install the supplied signed review APK **over the existing app**. Do not uninstall or clear storage to install it. There is no backup/recovery; uninstall, data clearing, device loss or loss of the required device key can permanently lose local data. Exported files and allowed screenshots are outside vault protection.
 
-This source branch excludes APKs, vault files, test-vault data, local screenshots/logs, private signing material and credentials. The signed APK is a release asset rather than a Git-tracked file. The landing page points to the updated review APK. A later build must use a version code greater than 12 to update this installation.
+This source branch excludes APKs, vault files, test-vault data, local screenshots/logs, private signing material and credentials. The signed APK is a release asset rather than a Git-tracked file. The landing page points to the updated review APK. A later build must use a version code greater than 14 to update this installation.

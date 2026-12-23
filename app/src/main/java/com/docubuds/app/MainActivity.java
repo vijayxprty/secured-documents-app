@@ -3702,12 +3702,12 @@ public final class MainActivity extends Activity {
         body,
         item(
             "About DocuBuds",
-            "Version 1.5.1-review3.1 · Free and ad-free",
+            "Version 2.0.0 · Free and ad-free",
             "id",
             accent,
             () ->
                 info(
-                    "DocuBuds 1.5.1-review3.1",
+                    "DocuBuds 2.0.0",
                     "Your personal document vault. Completely free. No ads, no accounts, no"
                         + " subscriptions, no cloud backups.\n\n"
                         + "Made with love ♥ by Vijay Mamta Sahani (@momentswithvms)\n\n"
