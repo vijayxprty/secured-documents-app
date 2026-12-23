@@ -36,6 +36,7 @@ public final class MainActivity extends Activity {
   private LinearLayout root, body, header, nav;
   private ScrollView scroll;
   private int expiryFilter = -1;
+  private boolean spacesOverview = false;
   private String tab = "Vault", space = "", record = "", query = "";
   private boolean authShowing = false, resumed = false, working = false, settingsDark = false;
   private final ArrayList<Dialog> dialogs = new ArrayList<>();
@@ -188,13 +189,13 @@ public final class MainActivity extends Activity {
 
   private void colours() {
     settingsDark = store != null && store.unlocked() && store.root().optBoolean("dark");
-    bg = Color.parseColor(settingsDark ? "#101D2C" : "#F6F5FA");
-    ink = Color.parseColor(settingsDark ? "#F0F7FF" : "#102A43");
-    muted = Color.parseColor(settingsDark ? "#A9BDCF" : "#62788A");
-    card = Color.parseColor(settingsDark ? "#17283A" : "#FFFFFF");
-    line = Color.parseColor(settingsDark ? "#30475C" : "#E1EBF3");
-    lavender = Color.parseColor(settingsDark ? "#352A50" : "#F0EBFC");
-    accent = settingsDark ? Color.parseColor("#B8A1FF") : Color.parseColor("#7555DF");
+    bg = Color.parseColor(settingsDark ? "#171927" : "#E9E9F4");
+    ink = Color.parseColor(settingsDark ? "#EFF1FA" : "#242635");
+    muted = Color.parseColor(settingsDark ? "#ADB4C8" : "#545A6D");
+    card = Color.parseColor(settingsDark ? "#25283D" : "#FAFAFF");
+    line = Color.parseColor(settingsDark ? "#353C4E" : "#DFE3ED");
+    lavender = Color.parseColor(settingsDark ? "#363052" : "#DBD8F4");
+    accent = Color.parseColor(settingsDark ? "#C0ABFF" : "#5544CE");
   }
 
   private GradientDrawable shape(int color, int radius) {
@@ -219,6 +220,7 @@ public final class MainActivity extends Activity {
     if (bold)
       t.setTypeface(
           android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+    t.setIncludeFontPadding(false);
     t.setLineSpacing(dp(2), 1);
     return t;
   }
@@ -252,14 +254,19 @@ public final class MainActivity extends Activity {
   }
 
   private void heading(String s) {
-    gap(body, 24);
-    TextView t = text(s, 19, ink, true);
+    gap(body, 20);
+    TextView t = text(s, 18, ink, true);
     add(body, t);
-    gap(body, 14);
+    gap(body, 10);
   }
 
   private TextView button(String label, Runnable action, boolean primary) {
-    TextView t = text(label, 16, primary ? Color.WHITE : accent, true);
+    TextView t =
+        text(
+            label,
+            16,
+            primary ? (settingsDark ? Color.parseColor("#241847") : Color.WHITE) : accent,
+            true);
     t.setGravity(Gravity.CENTER);
     t.setMinHeight(dp(56));
     t.setPadding(dp(18), dp(14), dp(18), dp(14));
@@ -331,7 +338,8 @@ public final class MainActivity extends Activity {
   private void layout(String title, boolean back, boolean bottom) {
     colours();
     root = col();
-    root.setBackgroundColor(bg);
+    root.setBackground(
+        new VaultVisuals.Background(getResources().getDisplayMetrics().density, settingsDark, bg));
     root.setPadding(0, 0, 0, 0);
     setContentView(root);
     root.setOnApplyWindowInsetsListener(
@@ -358,22 +366,13 @@ public final class MainActivity extends Activity {
       Icons logo = new Icons(this, "doc", accent);
       header.addView(logo, new LinearLayout.LayoutParams(dp(28), dp(30)));
     }
-    TextView brand = text(title, 21, ink, true);
-    if (title.equals("DocuBuds")) {
-      android.text.SpannableString name = new android.text.SpannableString(title);
-      name.setSpan(
-          new android.text.style.ForegroundColorSpan(
-              settingsDark ? ink : Color.parseColor("#7555DF")),
-          0,
-          4,
-          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-      name.setSpan(
-          new android.text.style.ForegroundColorSpan(Color.parseColor("#7555DF")),
-          4,
-          title.length(),
-          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-      brand.setText(name);
-    }
+    boolean compactHeader =
+        back
+            && (getResources().getConfiguration().screenWidthDp < 360
+                || getResources().getConfiguration().fontScale > 1.15f);
+    TextView brand = text(title, compactHeader ? 17 : 21, ink, true);
+    brand.setSingleLine(true);
+    brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
     brand.setPadding(dp(8), 0, 0, 0);
     header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
     View l = iconButton("lock", "Lock vault", () -> lock(false));
@@ -383,140 +382,91 @@ public final class MainActivity extends Activity {
     scroll.setFillViewport(true);
     scroll.setClipToPadding(false);
     body = col();
-    body.setPadding(dp(22), dp(20), dp(22), dp(26));
-    scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+    body.setPadding(dp(20), dp(16), dp(20), dp(26));
+    scroll.addView(
+        body,
+        new ScrollView.LayoutParams(
+            getResources().getConfiguration().screenWidthDp >= 700 ? dp(660) : -1,
+            -2,
+            Gravity.CENTER_HORIZONTAL));
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     if (bottom) navigation();
   }
 
   private void navigation() {
     LinearLayout dock = col();
-    dock.setBackgroundColor(Color.TRANSPARENT);
-    dock.setElevation(0);
-    dock.setPadding(dp(16), dp(8), dp(16), dp(14));
+    dock.setPadding(dp(16), dp(8), dp(16), dp(8));
     dock.setClipChildren(false);
     dock.setClipToPadding(false);
-    LinearLayout tools = row();
-    tools.setClipChildren(false);
-    TextView search = text("Search your vault", 15, muted, false);
-    search.setCompoundDrawablePadding(dp(10));
-    android.graphics.drawable.Drawable searchIcon =
-        getDrawable(android.R.drawable.ic_menu_search).mutate();
-    searchIcon.setTint(muted);
-    searchIcon.setBounds(0, 0, dp(20), dp(20));
-    search.setCompoundDrawables(searchIcon, null, null, null);
-    search.setGravity(Gravity.CENTER_VERTICAL);
-    search.setPadding(dp(18), 0, dp(12), 0);
-    GradientDrawable searchBackground = shape(settingsDark ? card : Color.WHITE, 16);
-    searchBackground.setStroke(dp(1), accent);
-    search.setBackground(searchBackground);
-    search.setElevation(dp(2));
-    search.setMinHeight(dp(56));
+    LinearLayout search = row();
+    search.setBackground(border(settingsDark ? card : Color.WHITE, 16));
+    search.setPadding(dp(14), 0, dp(12), 0);
+    search.setMinimumHeight(dp(54));
+    search.addView(
+        new Icons(this, "search", accent), new LinearLayout.LayoutParams(dp(23), dp(23)));
+    TextView hint = text("Search your vault", 15, muted, false);
+    hint.setPadding(dp(10), 0, 0, 0);
+    search.addView(hint, new LinearLayout.LayoutParams(0, -2, 1));
     search.setContentDescription("Search your vault");
+    search.setFocusable(true);
     search.setOnClickListener(v -> openSearch());
-    tools.addView(search, new LinearLayout.LayoutParams(0, dp(56), 1));
-    add(dock, tools);
-    gap(dock, 12);
-    View dockDivider = new View(this);
-    dockDivider.setBackgroundColor(
-        settingsDark ? Color.parseColor("#30475C") : Color.parseColor("#DCE7EF"));
-    LinearLayout.LayoutParams dividerLayout = new LinearLayout.LayoutParams(-1, dp(1));
-    dividerLayout.setMargins(dp(6), 0, dp(6), 0);
-    dock.addView(dockDivider, dividerLayout);
-    gap(dock, 8);
-    android.widget.FrameLayout floating = new android.widget.FrameLayout(this);
-    floating.setClipChildren(false);
-    floating.setClipToPadding(false);
-    View pill = new View(this);
-    pill.setBackground(shape(card, 30));
-    pill.setElevation(dp(5));
-    android.widget.FrameLayout.LayoutParams pillParams =
-        new android.widget.FrameLayout.LayoutParams(-1, dp(72));
-    pillParams.topMargin = dp(10);
-    floating.addView(pill, pillParams);
-    View crest = new View(this);
-    crest.setBackground(shape(card, 32));
-    crest.setElevation(dp(5));
-    android.widget.FrameLayout.LayoutParams crestParams =
-        new android.widget.FrameLayout.LayoutParams(
-            dp(76), dp(64), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-    floating.addView(crest, crestParams);
+    add(dock, search);
+    gap(dock, 9);
+    View divider = new View(this);
+    divider.setBackgroundColor(line);
+    dock.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+    gap(dock, 7);
     nav = row();
-    nav.setElevation(dp(6));
-    for (String name : new String[] {"Vault", "Notes", "Add", "Reminders", "Settings"}) {
-      if (name.equals("Add")) {
-        LinearLayout centre = col();
-        centre.setGravity(Gravity.CENTER);
-        TextView plus = text("+", 30, Color.WHITE, false);
-        plus.setGravity(Gravity.CENTER);
-        plus.setBackground(shape(accent, 24));
-        plus.setContentDescription("Add to DocuBuds");
-        centre.addView(plus, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView caption = text("Add", 11, muted, false);
-        caption.setGravity(Gravity.CENTER);
-        add(centre, caption);
-        centre.setOnClickListener(
-            v -> {
-              plus.animate()
-                  .rotation(90)
-                  .setDuration(180)
-                  .withEndAction(() -> plus.setRotation(0))
-                  .start();
-              floatingAdd();
-            });
-        plus.setOnClickListener(v -> centre.performClick());
-        nav.addView(centre, new LinearLayout.LayoutParams(0, dp(76), 1));
-        continue;
-      }
-      LinearLayout chip = col();
-      chip.setGravity(Gravity.CENTER);
-      chip.setPadding(dp(4), dp(7), dp(4), dp(7));
+    nav.setClipChildren(false);
+    nav.setClipToPadding(false);
+    nav.setBackground(new VaultVisuals.Dock(getResources().getDisplayMetrics().density, card));
+    String[] names = {"Vault", "Notes", "Add", "Reminders", "Settings"};
+    for (String name : names) {
       boolean selected = tab.equals(name);
-      chip.setBackgroundColor(Color.TRANSPARENT);
+      boolean plus = name.equals("Add");
+      LinearLayout cell = col();
+      cell.setGravity(Gravity.CENTER);
+      cell.setPadding(0, dp(12), 0, dp(10));
+      FrameLayout badge = new FrameLayout(this);
       String icon =
-          name.equals("Vault")
-              ? "folder"
-              : name.equals("Notes") ? "note" : name.equals("Reminders") ? "bell" : "settings";
-      int colour = selected ? accent : muted;
-      chip.addView(new Icons(this, icon, colour), new LinearLayout.LayoutParams(dp(22), dp(22)));
-      TextView label = text(name, 11, colour, selected);
+          plus
+              ? "plus"
+              : name.equals("Vault")
+                  ? "folder"
+                  : name.equals("Notes") ? "note" : name.equals("Reminders") ? "bell" : "settings";
+      if (plus) badge.setBackground(shape(accent, 28));
+      else if (selected) badge.setBackground(shape(lavender, 12));
+      int colour =
+          plus
+              ? (settingsDark ? Color.parseColor("#241847") : Color.WHITE)
+              : selected ? accent : muted;
+      badge.addView(
+          new Icons(this, icon, colour),
+          new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+      cell.addView(badge, new LinearLayout.LayoutParams(dp(plus ? 52 : 36), dp(plus ? 52 : 28)));
+      TextView label =
+          text(name.equals("Reminders") ? "Dates" : name, 11, selected ? accent : muted, selected);
       label.setGravity(Gravity.CENTER);
-      label.setSingleLine(true);
-      label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      add(chip, label);
-      View underline = new View(this);
-      underline.setBackground(shape(selected ? accent : Color.TRANSPARENT, 2));
-      LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(dp(22), dp(3));
-      up.gravity = Gravity.CENTER_HORIZONTAL;
-      up.topMargin = dp(4);
-      chip.addView(underline, up);
-      chip.setContentDescription(name);
-      chip.setOnClickListener(
+      add(cell, label);
+      if (plus) cell.setTranslationY(dp(-9));
+      cell.setMinimumHeight(dp(76));
+      cell.setContentDescription(plus ? "Add to DocuBuds" : name);
+      cell.setFocusable(true);
+      cell.setOnClickListener(
           v -> {
             app.touch();
-            chip.animate()
-                .scaleX(.91f)
-                .scaleY(.91f)
-                .setDuration(80)
-                .withEndAction(
-                    () -> {
-                      tab = name;
-                      space = "";
-                      record = "";
-                      query = "";
-                      render();
-                      body.setAlpha(0);
-                      body.setTranslationY(dp(8));
-                      body.animate().alpha(1).translationY(0).setDuration(180).start();
-                    })
-                .start();
+            if (plus) floatingAdd();
+            else {
+              tab = name;
+              space = "";
+              record = "";
+              query = "";
+              render();
+            }
           });
-      LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dp(76), 1);
-      cp.setMargins(dp(3), 0, dp(3), 0);
-      nav.addView(chip, cp);
+      nav.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
     }
-    floating.addView(nav, new android.widget.FrameLayout.LayoutParams(-1, dp(82)));
-    dock.addView(floating, new LinearLayout.LayoutParams(-1, dp(82)));
+    add(dock, nav);
     add(root, dock);
   }
 
@@ -620,9 +570,6 @@ public final class MainActivity extends Activity {
       paragraph("Start with phone unlock. Add your own app PIN or pattern in Settings.");
     }
     centreLockText(body);
-    body.setAlpha(0);
-    body.setTranslationY(dp(12));
-    body.animate().alpha(1).translationY(0).setDuration(280).start();
     applyPrivacy();
   }
 
@@ -784,14 +731,19 @@ public final class MainActivity extends Activity {
 
   private View item(String title, String subtitle, String icon, int colour, Runnable action) {
     LinearLayout r = row();
-    r.setPadding(dp(14), dp(15), dp(14), dp(15));
-    r.setMinimumHeight(dp(82));
-    r.setBackground(border(card, 17));
-    FrameLayout badge = new FrameLayout(this);
-    badge.setBackground(shape(lavender, 13));
-    Icons ic = new Icons(this, icon, colour);
-    badge.addView(ic, new FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER));
-    r.addView(badge, new LinearLayout.LayoutParams(dp(46), dp(46)));
+    r.setPadding(dp(14), dp(12), dp(14), dp(12));
+    r.setMinimumHeight(dp(76));
+    r.setBackground(border(card, 20));
+    if (icon.equals("doc")) {
+      r.addView(new VaultVisuals.Paper(this, title), new LinearLayout.LayoutParams(dp(40), dp(52)));
+    } else {
+      FrameLayout badge = new FrameLayout(this);
+      badge.setBackground(shape(lavender, 13));
+      badge.addView(
+          new Icons(this, icon, colour),
+          new FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER));
+      r.addView(badge, new LinearLayout.LayoutParams(dp(42), dp(42)));
+    }
     LinearLayout labels = col();
     labels.setPadding(dp(16), 0, dp(8), 0);
     add(labels, text(title, 16, ink, true));
@@ -875,14 +827,15 @@ public final class MainActivity extends Activity {
           body,
           text(
               (store.root().optString("name", "My vault").equals("My vault")
-                  ? "Your vault"
+                  ? "A little more organised."
                   : store.root().optString("name")),
               25,
               ink,
               true));
       gap(body, 6);
-      paragraph("Your documents, organised on this phone");
-      quickActions();
+      paragraph("Your important things, close at hand.");
+      vaultTabs();
+      if (!spacesOverview) pinnedHighlight();
     } else {
       add(body, text(current.getString("title"), 27, ink, true));
       gap(body, 8);
@@ -932,36 +885,37 @@ public final class MainActivity extends Activity {
       TextView h = text(q.isEmpty() ? "Your spaces" : "Search results", 19, ink, true);
       if (space.isEmpty() && q.isEmpty()) {
         target.setBackground(border(card, 20));
-        target.setPadding(dp(12), dp(16), dp(12), dp(8));
+        target.setPadding(dp(12), dp(14), dp(12), dp(8));
       }
       target.addView(h);
       gap(target, 16);
-      int columns = space.isEmpty() ? 3 : 2;
-      LinearLayout gridRow = null;
-      int gridIndex = 0;
+      int spaceIndex = 0;
       for (int i = 0; i < spaces.length(); i++) {
         JSONObject sp = spaces.getJSONObject(i);
-        String id = sp.getString("id"), title = sp.getString("title");
+        String title = sp.getString("title");
         if (q.isEmpty()
             ? !sp.optString("parent").equals(space)
             : !under(sp.optString("parent"), space) || !title.toLowerCase(Locale.ROOT).contains(q))
           continue;
-        if (gridIndex % columns == 0) {
-          gridRow = row();
-          gridRow.setGravity(Gravity.TOP);
-          add(target, gridRow);
-          gap(target, 12);
+        if (space.isEmpty() && q.isEmpty() && !spacesOverview && spaceIndex >= 2) {
+          spaceIndex++;
+          continue;
         }
-        View tile = spaceTile(sp, gridIndex);
-        LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, -2, 1);
-        if (gridIndex % columns != columns - 1) tileParams.setMarginEnd(dp(8));
-        gridRow.addView(tile, tileParams);
-        gridIndex++;
+        add(target, spaceTile(sp, spaceIndex++));
         shown++;
       }
-      if (gridRow != null && gridIndex % columns != 0)
-        for (int extra = gridIndex % columns; extra < columns; extra++)
-          gridRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+      if (space.isEmpty() && q.isEmpty() && !spacesOverview && spaceIndex > 2) {
+        TextView all =
+            button(
+                "View all spaces",
+                () -> {
+                  spacesOverview = true;
+                  render();
+                },
+                false);
+        add(target, all);
+        gap(target, 12);
+      }
       ArrayList<JSONObject> list = new ArrayList<>();
       for (int i = 0; i < records.length(); i++) {
         JSONObject r = records.getJSONObject(i);
@@ -1681,6 +1635,7 @@ public final class MainActivity extends Activity {
     optionsLayout.setMarginEnd(dp(10));
     header.addView(options, header.getChildCount() - 1, optionsLayout);
 
+    attachmentHighlight(r);
     gap(body, 14);
     JSONObject fields = r.optJSONObject("fields");
     if (fields != null)
@@ -3731,12 +3686,12 @@ public final class MainActivity extends Activity {
         body,
         item(
             "About DocuBuds",
-            "Version 1.5.0 · Free and ad-free",
+            "Version 1.5.1-review3 · Free and ad-free",
             "id",
             accent,
             () ->
                 info(
-                    "DocuBuds 1.5.0",
+                    "DocuBuds 1.5.1-review3",
                     "Your personal document vault. Completely free. No ads, no accounts, no"
                         + " subscriptions, no cloud backups.\n\n"
                         + "Made with love ♥ by Vijay Mamta Sahani (@momentswithvms)\n\n"
@@ -4114,9 +4069,6 @@ public final class MainActivity extends Activity {
     watchDialog(d);
     d.show();
     w.setLayout(-1, -2);
-    panel.setTranslationY(dp(36));
-    panel.setAlpha(0);
-    panel.animate().translationY(0).alpha(1).setDuration(220).start();
     return d;
   }
 
@@ -4168,16 +4120,16 @@ public final class MainActivity extends Activity {
   private int badgeFill(int index) {
     int[] palette =
         settingsDark
-            ? new int[] {0xff163C52, 0xff203858, 0xff1E403B, 0xff473B26}
-            : new int[] {0xffE5F6FE, 0xffECF2FF, 0xffEAF6F0, 0xffFFF4E3};
+            ? new int[] {0xff363052, 0xff3D301E, 0xff183B31, 0xff363052}
+            : new int[] {0xffDBD8F4, 0xffFFF3DE, 0xffEAF5EF, 0xffDBD8F4};
     return palette[Math.floorMod(index, palette.length)];
   }
 
   private int badgeInk(int index) {
     int[] palette =
         settingsDark
-            ? new int[] {0xff6CD5FB, 0xff94B8FA, 0xff79CBB4, 0xffE4C17A}
-            : new int[] {0xff006FAD, 0xff315FA9, 0xff267B69, 0xff9A6B1A};
+            ? new int[] {0xffC0ABFF, 0xffEDC779, 0xff8ED6B7, 0xffC0ABFF}
+            : new int[] {0xff5544CE, 0xff8B5C13, 0xff246B59, 0xff5544CE};
     return palette[Math.floorMod(index, palette.length)];
   }
 
@@ -4190,6 +4142,115 @@ public final class MainActivity extends Activity {
         || t.contains("education")) return 3;
     if (t.contains("work") || t.contains("insurance")) return 1;
     return 0;
+  }
+
+  private void vaultTabs() {
+    LinearLayout tabs = row();
+    String[] labels = {"Overview", "Spaces"};
+    for (int i = 0; i < 2; i++) {
+      final boolean choose = i == 1;
+      LinearLayout cell = col();
+      TextView label =
+          text(labels[i], 15, spacesOverview == choose ? accent : muted, spacesOverview == choose);
+      label.setGravity(Gravity.CENTER);
+      label.setMinHeight(dp(48));
+      add(cell, label);
+      View underline = new View(this);
+      underline.setBackgroundColor(spacesOverview == choose ? accent : line);
+      cell.addView(
+          underline, new LinearLayout.LayoutParams(-1, dp(spacesOverview == choose ? 3 : 1)));
+      cell.setContentDescription(labels[i]);
+      cell.setOnClickListener(
+          v -> {
+            spacesOverview = choose;
+            render();
+          });
+      tabs.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+    add(body, tabs);
+    gap(body, 18);
+  }
+
+  private void pinnedHighlight() throws Exception {
+    JSONObject picked = null;
+    JSONArray records = store.root().getJSONArray("records");
+    for (int i = 0; i < records.length(); i++) {
+      JSONObject r = records.getJSONObject(i);
+      if (r.optBoolean("trash") || r.optBoolean("archived") || !r.optBoolean("pinned")) continue;
+      if (picked == null || r.optLong("updated") > picked.optLong("updated")) picked = r;
+    }
+    if (picked == null) return;
+    final JSONObject chosen = picked;
+    LinearLayout hero = col();
+    GradientDrawable fill =
+        new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {Color.parseColor("#6554DC"), Color.parseColor("#4436AA")});
+    fill.setCornerRadius(dp(24));
+    hero.setBackground(fill);
+    hero.setPadding(dp(20), dp(20), dp(20), dp(20));
+    add(hero, text("Pinned & within reach", 12, Color.parseColor("#F5F2FF"), true));
+    gap(hero, 16);
+    LinearLayout jacket = row();
+    jacket.addView(
+        new VaultVisuals.Paper(this, picked.optString("title")),
+        new LinearLayout.LayoutParams(dp(58), dp(78)));
+    LinearLayout words = col();
+    LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1);
+    wp.setMarginStart(dp(16));
+    jacket.addView(words, wp);
+    add(words, text(picked.optString("title"), 22, Color.WHITE, true));
+    gap(words, 7);
+    add(words, text(picked.optString("type"), 13, Color.parseColor("#F5F2FF"), false));
+    gap(words, 12);
+    add(words, text("Open record", 14, Color.WHITE, true));
+    add(hero, jacket);
+    hero.setContentDescription("Open pinned record " + picked.optString("title"));
+    hero.setFocusable(true);
+    hero.setOnClickListener(
+        v -> {
+          record = chosen.optString("id");
+          revealed.clear();
+          render();
+        });
+    add(body, hero);
+    gap(body, 16);
+  }
+
+  private void attachmentHighlight(JSONObject r) throws Exception {
+    JSONArray files = r.optJSONArray("files");
+    if (files == null || files.length() == 0) return;
+    JSONObject first = files.getJSONObject(0);
+    LinearLayout panel = col();
+    panel.setBackground(border(lavender, 24));
+    panel.setPadding(dp(16), dp(16), dp(16), dp(16));
+    LinearLayout jacket = row();
+    boolean narrow =
+        getResources().getConfiguration().screenWidthDp < 360
+            || getResources().getConfiguration().fontScale > 1.15f;
+    jacket.addView(
+        new VaultVisuals.Paper(this, r.optString("type") + " " + r.optString("title")),
+        new LinearLayout.LayoutParams(dp(narrow ? 60 : 82), dp(narrow ? 82 : 110)));
+    LinearLayout words = col();
+    LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1);
+    wp.setMarginStart(dp(16));
+    jacket.addView(words, wp);
+    add(words, text(first.optString("name"), 18, ink, true));
+    gap(words, 8);
+    add(words, text(formatSize(first.optLong("size")) + " · Original file", 13, muted, false));
+    gap(words, 10);
+    add(
+        words,
+        text(
+            "On this phone",
+            13,
+            settingsDark ? Color.parseColor("#8ED6B7") : Color.parseColor("#246B59"),
+            true));
+    add(panel, jacket);
+    gap(panel, 16);
+    add(panel, button("Open document", () -> preview(first), true));
+    add(body, panel);
+    gap(body, 16);
   }
 
   private void quickActions() {
@@ -4232,43 +4293,26 @@ public final class MainActivity extends Activity {
 
   private View spaceTile(JSONObject sp, int index) throws Exception {
     String id = sp.getString("id"), title = sp.optString("title");
-    boolean compact = space.isEmpty();
-    LinearLayout tile = col();
-    tile.setGravity(Gravity.CENTER_HORIZONTAL);
-    tile.setPadding(dp(3), dp(2), dp(3), dp(10));
-    tile.setMinimumHeight(dp(compact ? 132 : 142));
-    FrameLayout top = new FrameLayout(this);
+    LinearLayout tile = row();
+    tile.setMinimumHeight(dp(76));
+    tile.setPadding(dp(2), dp(10), 0, dp(10));
     FrameLayout badge = new FrameLayout(this);
-    badge.setBackground(shape(badgeFill(spaceTone(title)), 28));
+    badge.setBackground(shape(badgeFill(spaceTone(title)), 13));
     badge.addView(
         new Icons(this, iconFor(title), badgeInk(spaceTone(title))),
-        new FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER));
-    FrameLayout.LayoutParams bp =
-        new FrameLayout.LayoutParams(dp(54), dp(54), Gravity.START | Gravity.CENTER_VERTICAL);
-    top.addView(badge, bp);
+        new FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER));
+    tile.addView(badge, new LinearLayout.LayoutParams(dp(42), dp(42)));
+    LinearLayout labels = col();
+    labels.setPadding(dp(14), 0, dp(4), 0);
+    add(labels, text(title, 16, ink, true));
+    gap(labels, 5);
+    add(labels, text(count(id) + (isNotesSpace(id) ? " notes" : " documents"), 13, muted, false));
+    tile.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
     View more = iconButton("more", "Options for " + title, () -> spaceMenu(id));
     more.setBackgroundColor(Color.TRANSPARENT);
-    FrameLayout.LayoutParams mp =
-        new FrameLayout.LayoutParams(dp(38), dp(48), Gravity.END | Gravity.CENTER_VERTICAL);
-    // The dots occupy only ~2dp inside their wider touch target.
-    // Keep their visible edge ~2dp from the 54dp circle.
-    mp.setMarginStart(0);
-    top.addView(more, mp);
-    LinearLayout.LayoutParams topParams = new LinearLayout.LayoutParams(dp(76), dp(58));
-    topParams.gravity = Gravity.CENTER_HORIZONTAL;
-    tile.addView(top, topParams);
-    gap(tile, 8);
-    TextView label = text(title, compact ? 13 : 15, ink, true);
-    label.setGravity(Gravity.CENTER);
-    label.setMaxLines(2);
-    label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    add(tile, label);
-    gap(tile, 4);
-    int number = count(id);
-    TextView count = text(number + (isNotesSpace(id) ? " notes" : " files"), 11, muted, false);
-    count.setGravity(Gravity.CENTER);
-    add(tile, count);
+    tile.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
     tile.setContentDescription(title);
+    tile.setFocusable(true);
     tile.setOnClickListener(
         v -> {
           space = id;
@@ -4286,9 +4330,32 @@ public final class MainActivity extends Activity {
   private Spinner searchChoice(String description, List<String> options) {
     Spinner spinner = new Spinner(this);
     spinner.setAdapter(
-        new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, options));
+        new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, options) {
+          private View styled(View view) {
+            if (view instanceof TextView) {
+              TextView label = (TextView) view;
+              label.setTextColor(ink);
+              label.setBackgroundColor(card);
+              label.setTextSize(16);
+              label.setMinHeight(dp(52));
+              label.setPadding(dp(14), dp(12), dp(14), dp(12));
+            }
+            return view;
+          }
+
+          @Override
+          public View getView(int position, View convertView, ViewGroup parent) {
+            return styled(super.getView(position, convertView, parent));
+          }
+
+          @Override
+          public View getDropDownView(int position, View convertView, ViewGroup parent) {
+            return styled(super.getDropDownView(position, convertView, parent));
+          }
+        });
     spinner.setMinimumHeight(dp(52));
     spinner.setContentDescription(description);
+    spinner.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
     return spinner;
   }
 
@@ -4298,7 +4365,9 @@ public final class MainActivity extends Activity {
       dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
       LinearLayout panel = col();
       panel.setPadding(dp(22), dp(24), dp(22), dp(18));
-      panel.setBackgroundColor(bg);
+      panel.setBackground(
+          new VaultVisuals.Background(
+              getResources().getDisplayMetrics().density, settingsDark, bg));
       LinearLayout top = row();
       top.addView(
           text("Find it in your vault", 24, ink, true), new LinearLayout.LayoutParams(0, -2, 1));
@@ -4310,7 +4379,9 @@ public final class MainActivity extends Activity {
       add(panel, top);
       EditText field = input("Search titles, tags, notes or document text", "", false);
       field.setSingleLine(true);
+      field.setBackground(border(settingsDark ? card : Color.WHITE, 16));
       add(panel, field);
+      gap(panel, 12);
       TextView filterToggle = button("Filters and sorting", () -> {}, false);
       add(panel, filterToggle);
       LinearLayout controls = col();
