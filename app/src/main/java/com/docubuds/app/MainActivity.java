@@ -36,6 +36,7 @@ public final class MainActivity extends Activity {
   private LinearLayout root, body, header, nav;
   private ScrollView scroll;
   private FrameLayout contentLayer;
+  private AttachmentThumbnails thumbnails;
   private int expiryFilter = -1;
   private boolean spacesOverview = false;
   private String tab = "Vault", space = "", record = "", query = "";
@@ -104,6 +105,7 @@ public final class MainActivity extends Activity {
               android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
     app = (VaultApp) getApplication();
     store = app.store;
+    thumbnails = new AttachmentThumbnails(this, this::canLoadThumbnails);
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
     clock.post(idle);
@@ -117,6 +119,7 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumed = true;
+    if (thumbnails != null) thumbnails.refreshVisible();
     CheckInReceiver.opened(this);
     if (sessionShown && !store.unlocked()) lock(false);
     if (store != null && store.unlocked()) {
@@ -137,12 +140,14 @@ public final class MainActivity extends Activity {
     super.onPause();
     if (scanner != null && scanner.isShowing()) scanner.dismiss();
     resumed = false;
+    if (thumbnails != null) thumbnails.clear();
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
   }
 
   @Override
   protected void onDestroy() {
     tearingDown = true;
+    if (thumbnails != null) thumbnails.close();
     for (Dialog d : new ArrayList<>(dialogs)) if (d.isShowing()) d.dismiss();
     dialogs.clear();
     clock.removeCallbacks(idle);
@@ -677,6 +682,7 @@ public final class MainActivity extends Activity {
 
   private void lock(boolean exit) {
     viewToken++;
+    if (thumbnails != null) thumbnails.clear();
     for (Dialog d : dialogs) if (d.isShowing()) d.dismiss();
     dialogs.clear();
     revealed.clear();
@@ -745,13 +751,98 @@ public final class MainActivity extends Activity {
     return n;
   }
 
+  private boolean canLoadThumbnails() {
+    return !tearingDown
+        && resumed
+        && store != null
+        && store.unlocked()
+        && SystemClock.elapsedRealtime() - app.lastInteraction < 60000;
+  }
+
+  private JSONObject recordAttachment(JSONObject record) {
+    JSONArray files = record.optJSONArray("files");
+    if (files == null || files.length() == 0) return null;
+    JSONObject first = files.optJSONObject(0);
+    for (int i = 0; i < files.length(); i++) {
+      JSONObject file = files.optJSONObject(i);
+      if (file != null
+          && AttachmentInfo.previewable(file.optString("name"), file.optString("mime")))
+        return file;
+    }
+    return first;
+  }
+
+  private String fileName(JSONObject file) {
+    return AttachmentInfo.importedName(
+        file.optString("name"), file.optString("mime"), "Unnamed file");
+  }
+
+  private String recordTitle(JSONObject record) {
+    String title = record.optString("title").trim();
+    if (!title.isEmpty()) return title;
+    JSONObject file = recordAttachment(record);
+    return file == null ? "Untitled record" : fileName(file);
+  }
+
+  private String fileSummary(JSONObject file) {
+    return AttachmentInfo.description(file.optString("name"), file.optString("mime"))
+        + " · "
+        + formatSize(file.optLong("size"));
+  }
+
+  private String recordSubtitle(JSONObject record, String context) {
+    JSONObject file = recordAttachment(record);
+    if (file == null) return context;
+    String summary = fileSummary(file);
+    JSONArray files = record.optJSONArray("files");
+    if (files != null && files.length() > 1) summary += " · " + files.length() + " files";
+    if (!fileName(file).equals(recordTitle(record))) summary += "\n" + fileName(file);
+    if (record.optString("type").equals("Document") && context.startsWith("Document")) {
+      context = context.substring("Document".length()).replaceFirst("^\\s*·\\s*", "").trim();
+    }
+    if (!context.isEmpty()) summary += "\n" + context;
+    return summary;
+  }
+
+  private String searchContext(JSONObject record, String snippet) {
+    JSONObject file = recordAttachment(record);
+    if (file != null)
+      snippet = AttachmentInfo.meaningfulSnippet(snippet, recordTitle(record), fileName(file));
+    return record.optString("type") + (snippet == null || snippet.isEmpty() ? "" : " · " + snippet);
+  }
+
+  private View fileThumbnail(JSONObject file) {
+    if (file == null) {
+      FrameLayout placeholder = new FrameLayout(this);
+      placeholder.setBackground(shape(lavender, 10));
+      placeholder.addView(
+          new Icons(this, "doc", accent),
+          new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+      return placeholder;
+    }
+    return thumbnails.view(
+        file.optString("id"),
+        file.optString("name"),
+        file.optString("mime"),
+        () -> {
+          if (!canLoadThumbnails()) throw new SecurityException("Vault locked");
+          return store.content(file);
+        },
+        settingsDark);
+  }
+
   private View item(String title, String subtitle, String icon, int colour, Runnable action) {
+    return item(title, subtitle, icon, colour, null, action);
+  }
+
+  private View item(
+      String title, String subtitle, String icon, int colour, JSONObject file, Runnable action) {
     LinearLayout r = row();
     r.setPadding(dp(14), dp(12), dp(14), dp(12));
     r.setMinimumHeight(dp(76));
     r.setBackground(border(card, 20));
-    if (icon.equals("doc")) {
-      r.addView(new VaultVisuals.Paper(this, title), new LinearLayout.LayoutParams(dp(40), dp(52)));
+    if (file != null) {
+      r.addView(fileThumbnail(file), new LinearLayout.LayoutParams(dp(60), dp(72)));
     } else {
       FrameLayout badge = new FrameLayout(this);
       badge.setBackground(shape(lavender, 13));
@@ -762,7 +853,10 @@ public final class MainActivity extends Activity {
     }
     LinearLayout labels = col();
     labels.setPadding(dp(16), 0, dp(8), 0);
-    add(labels, text(title, 16, ink, true));
+    TextView titleLabel = text(title, 16, ink, true);
+    titleLabel.setMaxLines(2);
+    titleLabel.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+    add(labels, titleLabel);
     if (subtitle != null && !subtitle.isEmpty()) {
       gap(labels, 4);
       add(labels, text(subtitle, 14, muted, false));
@@ -920,6 +1014,10 @@ public final class MainActivity extends Activity {
         add(target, spaceTile(sp, spaceIndex++));
         shown++;
       }
+      if (q.isEmpty() && spaceIndex == 0) {
+        target.removeView(h);
+        target.removeViewAt(0);
+      }
       if (space.isEmpty() && q.isEmpty() && !spacesOverview && spaceIndex > 2) {
         TextView all =
             button(
@@ -969,7 +1067,7 @@ public final class MainActivity extends Activity {
                   ? Boolean.compare(b.optBoolean("pinned"), a.optBoolean("pinned"))
                   : Long.compare(b.optLong("updated"), a.optLong("updated")));
       if (!list.isEmpty()) {
-        gap(target, 20);
+        gap(target, spaceIndex > 0 ? 20 : 4);
         add(
             target,
             text(
@@ -991,10 +1089,11 @@ public final class MainActivity extends Activity {
         add(
             target,
             item(
-                r.optString("title"),
-                sub,
+                recordTitle(r),
+                recordSubtitle(r, sub),
                 "doc",
                 accent,
+                recordAttachment(r),
                 () -> {
                   record = id;
                   revealed.clear();
@@ -1610,8 +1709,14 @@ public final class MainActivity extends Activity {
     layout("DocuBuds", true, true);
     add(body, text(r.optString("title"), 27, ink, true));
     gap(body, 8);
+    JSONObject displayedAttachment = recordAttachment(r);
+    String displayedType =
+        r.optString("type").equals("Document") && displayedAttachment != null
+            ? AttachmentInfo.description(
+                fileName(displayedAttachment), displayedAttachment.optString("mime"))
+            : r.optString("type");
     paragraph(
-        r.optString("type")
+        displayedType
             + (r.optString("parent").isEmpty() ? "" : "\n" + path(r.optString("parent"))));
     if (r.optBoolean("trash")) {
       paragraph("In trash. Permanently deleted after 30 days.");
@@ -1725,11 +1830,7 @@ public final class MainActivity extends Activity {
       JSONObject f = files.getJSONObject(i);
       View row =
           item(
-              f.optString("name"),
-              formatSize(f.optLong("size")) + " · Original file",
-              "doc",
-              accent,
-              () -> preview(f));
+              fileName(f), fileSummary(f) + " · Original file", "doc", accent, f, () -> preview(f));
       row.setOnLongClickListener(
           v -> {
             fileOptions(r, f);
@@ -1947,11 +2048,25 @@ public final class MainActivity extends Activity {
                 (x, y) -> {
                   try {
                     String name = n.getText().toString().trim();
-                    if (!name.isEmpty()) {
-                      f.put("name", name);
-                      store.save();
-                      render();
+                    if (!AttachmentInfo.validName(name)) {
+                      toast(
+                          "Use a file name of 1–180 characters without slashes or control"
+                              + " characters.");
+                      return;
                     }
+                    String previousName = f.optString("name");
+                    JSONArray attachments = r.optJSONArray("files");
+                    if (AttachmentInfo.followsFileRename(
+                        r.optString("title"),
+                        r.optString("type"),
+                        previousName,
+                        attachments == null ? 0 : attachments.length())) {
+                      r.put("title", name);
+                    }
+                    f.put("name", name);
+                    r.put("updated", System.currentTimeMillis());
+                    store.save();
+                    render();
                   } catch (Exception ex) {
                     error(ex);
                   }
@@ -2310,14 +2425,27 @@ public final class MainActivity extends Activity {
   }
 
   private String importName(Uri uri) {
-    String name = "Document";
-    try (android.database.Cursor c =
+    String name = null, type = null;
+    try (android.database.Cursor cursor =
         getContentResolver()
             .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-      if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
+      if (cursor != null && cursor.moveToFirst()) {
+        int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+        if (column >= 0 && !cursor.isNull(column)) name = cursor.getString(column);
+      }
     } catch (Exception ignored) {
     }
-    return name.replaceAll("[\\/\\\\\\p{Cntrl}]", "_");
+    try {
+      type = getContentResolver().getType(uri);
+    } catch (Exception ignored) {
+    }
+    return AttachmentInfo.importedName(
+        name,
+        type,
+        "Imported file "
+            + java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+            + "-"
+            + UUID.randomUUID().toString().substring(0, 6));
   }
 
   private String duplicateTitle(byte[] bytes) throws Exception {
@@ -2402,12 +2530,37 @@ public final class MainActivity extends Activity {
         EditText name = input("File name", importName(uri), false);
         name.setSingleLine(true);
         names.add(name);
-        add(fileList, name);
+        LinearLayout importRow = row();
+        final String suppliedName = name.getText().toString();
+        String suppliedType;
+        try {
+          suppliedType = getContentResolver().getType(uri);
+        } catch (Exception ignored) {
+          suppliedType = null;
+        }
+        final String type = suppliedType;
+        importRow.addView(
+            thumbnails.view(
+                "import:" + UUID.randomUUID().toString(),
+                suppliedName,
+                type,
+                () -> {
+                  try (InputStream source = getContentResolver().openInputStream(uri)) {
+                    if (source == null) throw new IOException("File unavailable");
+                    return VaultStore.read(source, VaultStore.MAX_FILE);
+                  }
+                },
+                settingsDark),
+            new LinearLayout.LayoutParams(dp(54), dp(64)));
+        LinearLayout.LayoutParams filenameLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        filenameLayout.setMarginStart(dp(12));
+        importRow.addView(name, filenameLayout);
+        add(fileList, importRow);
         gap(fileList, 8);
       }
       ScrollView files = new ScrollView(this);
       files.addView(fileList);
-      panel.addView(files, new LinearLayout.LayoutParams(-1, dp(Math.min(260, uris.size() * 72))));
+      panel.addView(files, new LinearLayout.LayoutParams(-1, dp(Math.min(260, uris.size() * 88))));
       final Dialog[] dialog = {null};
       add(
           panel,
@@ -2526,7 +2679,8 @@ public final class MainActivity extends Activity {
                   continue;
                 }
                 JSONObject attachment =
-                    store.attach(name, getContentResolver().getType(uri), bytes);
+                    store.attach(
+                        name, AttachmentInfo.mime(name, getContentResolver().getType(uri)), bytes);
                 JSONObject r =
                     target.isEmpty() ? newRecord(name, parent) : store.find("records", target);
                 if (r == null) throw new IOException("Destination record no longer exists");
@@ -2575,7 +2729,7 @@ public final class MainActivity extends Activity {
         "Preparing original file…",
         () -> {
           exportBytes = store.content(f);
-          exportMime = f.optString("mime");
+          exportMime = AttachmentInfo.mime(f.optString("name"), f.optString("mime"));
           exportName = f.optString("name");
         },
         () -> {
@@ -2623,8 +2777,13 @@ public final class MainActivity extends Activity {
         () -> b[0] = store.content(f),
         () ->
             launchShare(
-                new ArrayList<>(List.of(shared(b[0], f.optString("name"), f.optString("mime")))),
-                f.optString("mime")));
+                new ArrayList<>(
+                    List.of(
+                        shared(
+                            b[0],
+                            f.optString("name"),
+                            AttachmentInfo.mime(f.optString("name"), f.optString("mime"))))),
+                AttachmentInfo.mime(f.optString("name"), f.optString("mime"))));
   }
 
   private void selectShare(JSONObject r) {
@@ -2671,7 +2830,9 @@ public final class MainActivity extends Activity {
                               shared(
                                   bytes.get(i),
                                   selected.get(i).optString("name"),
-                                  selected.get(i).optString("mime")));
+                                  AttachmentInfo.mime(
+                                      selected.get(i).optString("name"),
+                                      selected.get(i).optString("mime"))));
                         launchShare(uris, "*/*");
                       });
                 })
@@ -2785,7 +2946,7 @@ public final class MainActivity extends Activity {
         "Opening encrypted file…",
         () -> b[0] = store.content(f),
         () -> {
-          String mime = f.optString("mime"), name = f.optString("name");
+          String name = f.optString("name"), mime = AttachmentInfo.mime(name, f.optString("mime"));
           if (mime.startsWith("image/")) {
             Bitmap bm = decode(b[0], 2400);
             Arrays.fill(b[0], (byte) 0);
@@ -2852,15 +3013,12 @@ public final class MainActivity extends Activity {
         });
   }
 
-  private Bitmap decode(byte[] b, int max) {
-    BitmapFactory.Options o = new BitmapFactory.Options();
-    o.inJustDecodeBounds = true;
-    BitmapFactory.decodeByteArray(b, 0, b.length, o);
-    int sample = 1;
-    while (o.outWidth / sample > max || o.outHeight / sample > max) sample *= 2;
-    o.inJustDecodeBounds = false;
-    o.inSampleSize = sample;
-    return BitmapFactory.decodeByteArray(b, 0, b.length, o);
+  private Bitmap decode(byte[] bytes, int max) {
+    try {
+      return AttachmentThumbnails.image(bytes, max);
+    } catch (Exception | OutOfMemoryError failure) {
+      return null;
+    }
   }
 
   private ParcelFileDescriptor memoryFd(byte[] data, Handler handler) throws IOException {
@@ -3042,7 +3200,8 @@ public final class MainActivity extends Activity {
     if (fs != null)
       for (int i = 0; i < fs.length(); i++) {
         JSONObject f = fs.optJSONObject(i);
-        if (f.optString("mime").startsWith("image/")) images.add(f);
+        if (AttachmentInfo.mime(f.optString("name"), f.optString("mime")).startsWith("image/"))
+          images.add(f);
       }
     if (images.isEmpty()) {
       toast("Add image attachments first. Each image becomes one PDF page.");
@@ -3093,7 +3252,7 @@ public final class MainActivity extends Activity {
   }
 
   private void crop(JSONObject r, JSONObject f) {
-    if (!f.optString("mime").startsWith("image/")) {
+    if (!AttachmentInfo.mime(f.optString("name"), f.optString("mime")).startsWith("image/")) {
       toast("Crop and rotate work with image attachments.");
       return;
     }
@@ -3265,7 +3424,7 @@ public final class MainActivity extends Activity {
   }
 
   private void ocr(JSONObject r, JSONObject f) {
-    if (!f.optString("mime").startsWith("image/")) {
+    if (!AttachmentInfo.mime(f.optString("name"), f.optString("mime")).startsWith("image/")) {
       toast(
           "Offline text recognition works on image attachments. Scan or import a page image"
               + " first.");
@@ -3441,10 +3600,11 @@ public final class MainActivity extends Activity {
                     : days == 0 ? "Due today" : "In " + days + " days";
         View dateRow =
             item(
-                r.optString("title"),
-                (bucket == 3 ? "" : r.optString("expiry") + " · ") + status,
+                recordTitle(r),
+                recordSubtitle(r, (bucket == 3 ? "" : r.optString("expiry") + " · ") + status),
                 "bell",
                 bucket == 0 ? Color.parseColor("#B44B55") : accent,
+                recordAttachment(r),
                 () -> {
                   record = r.optString("id");
                   render();
@@ -3702,12 +3862,12 @@ public final class MainActivity extends Activity {
         body,
         item(
             "About DocuBuds",
-            "Version 2.0.0 · Free and ad-free",
+            "Version 2.0.1 · Free and ad-free",
             "id",
             accent,
             () ->
                 info(
-                    "DocuBuds 2.0.0",
+                    "DocuBuds 2.0.1",
                     "Your personal document vault. Completely free. No ads, no accounts, no"
                         + " subscriptions, no cloud backups.\n\n"
                         + "Made with love ♥ by Vijay Mamta Sahani (@momentswithvms)\n\n"
@@ -3754,10 +3914,11 @@ public final class MainActivity extends Activity {
           add(
               body,
               item(
-                  r.optString("title"),
-                  r.optString("type"),
+                  recordTitle(r),
+                  recordSubtitle(r, r.optString("type")),
                   "doc",
                   accent,
+                  recordAttachment(r),
                   () -> {
                     record = r.optString("id");
                     render();
@@ -4209,15 +4370,25 @@ public final class MainActivity extends Activity {
     gap(hero, 16);
     LinearLayout jacket = row();
     jacket.addView(
-        new VaultVisuals.Paper(this, picked.optString("title")),
-        new LinearLayout.LayoutParams(dp(58), dp(78)));
+        fileThumbnail(recordAttachment(picked)), new LinearLayout.LayoutParams(dp(58), dp(78)));
     LinearLayout words = col();
     LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1);
     wp.setMarginStart(dp(16));
     jacket.addView(words, wp);
-    add(words, text(picked.optString("title"), 22, Color.WHITE, true));
+    add(words, text(recordTitle(picked), 22, Color.WHITE, true));
     gap(words, 7);
-    add(words, text(picked.optString("type"), 13, Color.parseColor("#F5F2FF"), false));
+    JSONObject highlightedFile = recordAttachment(picked);
+    add(
+        words,
+        text(
+            highlightedFile == null ? picked.optString("type") : fileSummary(highlightedFile),
+            13,
+            Color.parseColor("#F5F2FF"),
+            false));
+    if (highlightedFile != null && !fileName(highlightedFile).equals(recordTitle(picked))) {
+      gap(words, 6);
+      add(words, text(fileName(highlightedFile), 13, Color.parseColor("#F5F2FF"), false));
+    }
     gap(words, 12);
     add(words, text("Open record", 14, Color.WHITE, true));
     add(hero, jacket);
@@ -4245,15 +4416,17 @@ public final class MainActivity extends Activity {
         getResources().getConfiguration().screenWidthDp < 360
             || getResources().getConfiguration().fontScale > 1.15f;
     jacket.addView(
-        new VaultVisuals.Paper(this, r.optString("type") + " " + r.optString("title")),
+        fileThumbnail(first),
         new LinearLayout.LayoutParams(dp(narrow ? 60 : 82), dp(narrow ? 82 : 110)));
     LinearLayout words = col();
     LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1);
     wp.setMarginStart(dp(16));
     jacket.addView(words, wp);
-    add(words, text(first.optString("name"), 18, ink, true));
+    TextView originalName = text(fileName(first), 18, ink, true);
+    originalName.setTextIsSelectable(true);
+    add(words, originalName);
     gap(words, 8);
-    add(words, text(formatSize(first.optLong("size")) + " · Original file", 13, muted, false));
+    add(words, text(fileSummary(first) + " · Original file", 13, muted, false));
     gap(words, 10);
     add(
         words,
@@ -4536,10 +4709,11 @@ public final class MainActivity extends Activity {
                 add(
                     results,
                     item(
-                        r.optString("title"),
-                        r.optString("type") + " · " + excerpts.get(r.optString("id")),
+                        recordTitle(r),
+                        recordSubtitle(r, searchContext(r, excerpts.get(r.optString("id")))),
                         "doc",
                         accent,
+                        recordAttachment(r),
                         () -> {
                           dialog.dismiss();
                           record = r.optString("id");

@@ -4,11 +4,14 @@ Personal Android document and notes vault. Stores encrypted data on each user's 
 
 ## Current release
 
-**2.0.0** · Android 11+ · Native Java Android app.
+**2.0.1** · Android 11+ · Native Java Android app.
 
 Revision 3 uses light/dark tinted backgrounds, compact spaces, a pinned-record highlight, sticky search and a floating navigation pill. The dock surroundings are transparent so content can scroll behind the controls, with clear spacing below the Add circle and enough scroll inset to reach the final actions.
 
 ## Features
+
+- Real image and first-page PDF thumbnails in lists, search, pinned records, details, archive/trash and import review. Previews load in the background, use a bounded in-memory cache and clear on lock/background. Original files are not recompressed.
+- Original filenames, useful file-type/size labels, typed fallback names when providers omit them, and consistent explicit attachment renaming without overwriting custom record titles.
 
 - Named and nested spaces for IDs, banking, properties, vehicles and companies.
 - Expiry dashboard with overdue, next 30 days, later and missing-date groups; long-press a record to update its renewal date.
@@ -26,7 +29,7 @@ Revision 3 uses light/dark tinted backgrounds, compact spaces, a pinned-record h
 
 ## Security and loss of access
 
-**Not independently security-audited.** Implementation details and verification limits are in [the security design](docs/SECURITY_DESIGN.txt) and [current build checks](docs/VERIFICATION_2.0.0.md).
+**Not independently security-audited.** Implementation details and verification limits are in [the security design](docs/SECURITY_DESIGN.txt) and [current build checks](docs/VERIFICATION_2.0.1.md).
 
 Each installation creates its own keys. Sharing an APK does not share a user's vault. Phone unlock remains an authorised alternative even when an app PIN/pattern is enabled. Screenshots and exported/shared copies leave encrypted-storage protection.
 
