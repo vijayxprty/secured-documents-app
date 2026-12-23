@@ -2,11 +2,11 @@
 
 Personal Android document and notes vault. Stores encrypted data on each user's phone, with no account, app internet access, cloud backup, analytics or ads.
 
-## Current release
+## Current download
 
-**1.5.0** · Android 11+ · Native Java Android app.
+**1.5.1-review3.1** (review build) · Android 11+ · Native Java Android app.
 
-The interface uses a restrained purple palette, grouped quick actions, sticky search and a detached white navigation pill. The lock screen is centred with a smaller folder illustration. Purple, blue, teal and muted amber appear in icon badges while the main interface stays restrained.
+Revision 3 uses light/dark tinted backgrounds, compact spaces, a pinned-record highlight, sticky search and a floating navigation pill. The dock surroundings are transparent so content can scroll behind the controls, with clear spacing below the Add circle and enough scroll inset to reach the final actions.
 
 ## Features
 
@@ -26,7 +26,7 @@ The interface uses a restrained purple palette, grouped quick actions, sticky se
 
 ## Security and loss of access
 
-**Not independently security-audited.** Implementation details and verification limits are in [the security design](docs/SECURITY_DESIGN.txt) and [release checks](docs/VERIFICATION_1.5.0.txt).
+**Not independently security-audited.** Implementation details and verification limits are in [the security design](docs/SECURITY_DESIGN.txt) and [current build checks](docs/VERIFICATION_1.5.1-review3.1.md).
 
 Each installation creates its own keys. Sharing an APK does not share a user's vault. Phone unlock remains an authorised alternative even when an app PIN/pattern is enabled. Screenshots and exported/shared copies leave encrypted-storage protection.
 

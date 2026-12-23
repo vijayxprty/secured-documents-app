@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
   private VaultStore store;
   private LinearLayout root, body, header, nav;
   private ScrollView scroll;
+  private FrameLayout contentLayer;
   private int expiryFilter = -1;
   private boolean spacesOverview = false;
   private String tab = "Vault", space = "", record = "", query = "";
@@ -389,12 +390,21 @@ public final class MainActivity extends Activity {
             getResources().getConfiguration().screenWidthDp >= 700 ? dp(660) : -1,
             -2,
             Gravity.CENTER_HORIZONTAL));
-    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-    if (bottom) navigation();
+    contentLayer = null;
+    if (bottom) {
+      contentLayer = new FrameLayout(this);
+      contentLayer.setBackgroundColor(Color.TRANSPARENT);
+      contentLayer.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+      root.addView(contentLayer, new LinearLayout.LayoutParams(-1, 0, 1));
+      navigation();
+    } else {
+      root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
   }
 
   private void navigation() {
     LinearLayout dock = col();
+    dock.setBackgroundColor(Color.TRANSPARENT);
     dock.setPadding(dp(16), dp(8), dp(16), dp(8));
     dock.setClipChildren(false);
     dock.setClipToPadding(false);
@@ -447,6 +457,7 @@ public final class MainActivity extends Activity {
       TextView label =
           text(name.equals("Reminders") ? "Dates" : name, 11, selected ? accent : muted, selected);
       label.setGravity(Gravity.CENTER);
+      gap(cell, plus ? 8 : 4);
       add(cell, label);
       if (plus) cell.setTranslationY(dp(-9));
       cell.setMinimumHeight(dp(76));
@@ -467,7 +478,12 @@ public final class MainActivity extends Activity {
       nav.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
     }
     add(dock, nav);
-    add(root, dock);
+    contentLayer.addView(dock, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    dock.addOnLayoutChangeListener(
+        (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+          int inset = view.getHeight() + dp(12);
+          if (scroll.getPaddingBottom() != inset) scroll.setPadding(0, 0, 0, inset);
+        });
   }
 
   private void floatingAdd() {
@@ -3686,12 +3702,12 @@ public final class MainActivity extends Activity {
         body,
         item(
             "About DocuBuds",
-            "Version 1.5.1-review3 · Free and ad-free",
+            "Version 1.5.1-review3.1 · Free and ad-free",
             "id",
             accent,
             () ->
                 info(
-                    "DocuBuds 1.5.1-review3",
+                    "DocuBuds 1.5.1-review3.1",
                     "Your personal document vault. Completely free. No ads, no accounts, no"
                         + " subscriptions, no cloud backups.\n\n"
                         + "Made with love ♥ by Vijay Mamta Sahani (@momentswithvms)\n\n"
